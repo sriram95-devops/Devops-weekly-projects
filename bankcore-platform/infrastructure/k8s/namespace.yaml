@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: bankcore
+  labels:
+    app.kubernetes.io/part-of: bankcore-platform
+    environment: production

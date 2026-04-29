@@ -1,0 +1,25 @@
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Secrets / config
+.env
+*.env
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# Tests / CI artifacts
+htmlcov/
+.coverage
+dist/
+build/

@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../infrastructure/k8s/namespace.yaml
+  - ../../infrastructure/k8s/account-service/deployment.yaml
+  - ../../infrastructure/k8s/transaction-service/deployment.yaml
+  - ../../infrastructure/k8s/payment-gateway/deployment.yaml
+  - ../../infrastructure/k8s/jaeger/deployment.yaml
+  - ../../infrastructure/k8s/prometheus/configmap.yaml
+  - ../../infrastructure/k8s/grafana/deployment.yaml
+
+commonLabels:
+  app.kubernetes.io/part-of: bankcore-platform
+  app.kubernetes.io/managed-by: argocd

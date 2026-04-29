@@ -1,0 +1,93 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-gateway
+  namespace: bankcore
+  labels:
+    app: payment-gateway
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: payment-gateway
+  template:
+    metadata:
+      labels:
+        app: payment-gateway
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/metrics"
+        prometheus.io/port: "8000"
+    spec:
+      containers:
+        - name: payment-gateway
+          image: YOUR_DOCKERHUB_USERNAME/payment-gateway:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8000
+          env:
+            - name: DB_HOST
+              value: "postgres.bankcore.svc.cluster.local"
+            - name: DB_NAME
+              value: "bankdb"
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: bankcore-db-secret
+                  key: username
+            - name: DB_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: bankcore-db-secret
+                  key: password
+            - name: REDIS_HOST
+              value: "redis.bankcore.svc.cluster.local"
+            - name: TRANSACTION_SERVICE_URL
+              value: "http://transaction-service.bankcore.svc.cluster.local:8081"
+            - name: FRAUD_AMOUNT_LIMIT
+              value: "10000"
+            - name: FRAUD_RATE_LIMIT
+              value: "5"
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 8000
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment-gateway
+  namespace: bankcore
+spec:
+  selector:
+    app: payment-gateway
+  ports:
+    - port: 8000
+      targetPort: 8000
+  type: ClusterIP
+---
+# DB credentials — in production use an external secrets manager (Vault, AWS SSM)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: bankcore-db-secret
+  namespace: bankcore
+type: Opaque
+stringData:
+  username: bankuser
+  password: bankpass

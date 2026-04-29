@@ -1,0 +1,73 @@
+name: CI — Build, Push & Update Image Tag
+
+on:
+  push:
+    branches:
+      - main
+
+env:
+  DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+  IMAGE_NAME: ${{ secrets.DOCKERHUB_USERNAME }}/catalog-service
+
+jobs:
+  build-push-update:
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Checkout source code (with PAT so we can push manifest updates)
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GH_PAT }}
+
+      # 2. Set image tag from short Git SHA
+      - name: Set Image Tag
+        id: vars
+        run: echo "IMAGE_TAG=${GITHUB_SHA::8}" >> $GITHUB_OUTPUT
+
+      # 3. Set up JDK 17
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      # 4. Build JAR (skip tests for CI speed; add test step separately if needed)
+      - name: Build JAR with Gradle
+        working-directory: app
+        run: ./gradlew bootJar -x test --no-daemon
+
+      # 5. Log in to Docker Hub
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # 6. Build and push Docker image
+      - name: Build and Push Docker Image
+        uses: docker/build-push-action@v5
+        with:
+          context: app
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME }}:${{ steps.vars.outputs.IMAGE_TAG }}
+            ${{ env.IMAGE_NAME }}:latest
+
+      # 7. Patch image tag in all environment manifests
+      - name: Update Image Tag in K8s Manifests
+        run: |
+          IMAGE_TAG=${{ steps.vars.outputs.IMAGE_TAG }}
+          for ENV in dev test stage; do
+            sed -i "s|image: .*catalog-service.*|image: ${{ env.IMAGE_NAME }}:${IMAGE_TAG}|g" \
+              k8s/${ENV}/deployment.yaml
+          done
+
+      # 8. Commit and push updated manifests so ArgoCD picks them up
+      - name: Commit Updated Manifests
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add k8s/
+          git commit -m "ci: bump image tag to ${{ steps.vars.outputs.IMAGE_TAG }}" || echo "No changes"
+          git push

@@ -1,0 +1,158 @@
+services:
+
+  # ── API Gateway ───────────────────────────────────────────────────────────
+  nginx:
+    image: nginx:1.25-alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      account-service:
+        condition: service_healthy
+      transaction-service:
+        condition: service_healthy
+      payment-gateway:
+        condition: service_healthy
+    networks:
+      - frontend
+
+  # ── account-service ───────────────────────────────────────────────────────
+  account-service:
+    build:
+      context: ../../services/account-service
+      dockerfile: Dockerfile
+    environment:
+      - MANAGEMENT_OTLP_TRACING_ENDPOINT=http://jaeger:4318/v1/traces
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - frontend
+      - backend
+
+  # ── transaction-service ───────────────────────────────────────────────────
+  transaction-service:
+    build:
+      context: ../../services/transaction-service
+      dockerfile: Dockerfile
+    environment:
+      - SERVER_PORT=8081
+      - ACCOUNT_SERVICE_URL=http://account-service:8080
+      - MANAGEMENT_OTLP_TRACING_ENDPOINT=http://jaeger:4318/v1/traces
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      account-service:
+        condition: service_healthy
+    networks:
+      - frontend
+      - backend
+
+  # ── payment-gateway ───────────────────────────────────────────────────────
+  payment-gateway:
+    build:
+      context: ../../services/payment-gateway
+      dockerfile: Dockerfile
+    environment:
+      - DB_HOST=postgres
+      - DB_NAME=bankdb
+      - DB_USER=bankuser
+      - DB_PASS=bankpass
+      - REDIS_HOST=redis
+      - TRANSACTION_SERVICE_URL=http://transaction-service:8081
+      - FRAUD_AMOUNT_LIMIT=10000
+      - FRAUD_RATE_LIMIT=5
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      transaction-service:
+        condition: service_healthy
+    networks:
+      - frontend
+      - backend
+
+  # ── PostgreSQL — payment records ──────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: bankdb
+      POSTGRES_USER: bankuser
+      POSTGRES_PASSWORD: bankpass
+    volumes:
+      - bankdb-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bankuser -d bankdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - backend
+
+  # ── Redis — fraud detection & rate limiting ───────────────────────────────
+  redis:
+    image: redis:7-alpine
+    command: redis-server --save "" --appendonly no
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - backend
+
+  # ── Jaeger — distributed tracing ─────────────────────────────────────────
+  jaeger:
+    image: jaegertracing/all-in-one:1.56
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+    ports:
+      - "16686:16686"   # Jaeger UI
+      - "4318:4318"     # OTLP HTTP (Java services send traces here)
+    networks:
+      - backend
+
+  # ── Prometheus — metrics scraping ─────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:v2.51.0
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    networks:
+      - backend
+
+  # ── Grafana — dashboards ──────────────────────────────────────────────────
+  grafana:
+    image: grafana/grafana:10.4.2
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=bankcore-admin
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - backend
+
+volumes:
+  bankdb-data:
+
+networks:
+  frontend:
+  backend:

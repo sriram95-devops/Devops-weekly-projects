@@ -1,0 +1,25 @@
+# Dev override — hot reload, no nginx, API exposed directly
+services:
+  product-api:
+    build:
+      context: ./product-api
+      dockerfile: Dockerfile
+      target: builder       # stop at builder stage (has dev tools)
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    ports:
+      - "8000:8000"         # direct access (no nginx in dev)
+    volumes:
+      - ./product-api/app:/app/app:ro   # hot-reload: mount source code
+    environment:
+      APP_ENV:    "development"
+      DB_HOST:    postgres
+      DB_PORT:    "5432"
+      DB_NAME:    productdb
+      DB_USER:    demouser
+      DB_PASS:    demopass
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+
+  # Disable nginx in dev
+  nginx:
+    profiles: ["disabled"]

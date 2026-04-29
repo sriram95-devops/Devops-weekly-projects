@@ -1,0 +1,29 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: bankcore-dev
+
+resources:
+  - ../../base
+
+# In dev: 1 replica each, minimal fraud limits for testing
+patches:
+  - path: patch-replicas.yaml
+
+# Image tags updated by CI pipeline
+images:
+  - name: YOUR_DOCKERHUB_USERNAME/account-service
+    newTag: latest # account-service
+  - name: YOUR_DOCKERHUB_USERNAME/transaction-service
+    newTag: latest # transaction-service
+  - name: YOUR_DOCKERHUB_USERNAME/payment-gateway
+    newTag: latest # payment-gateway
+
+commonLabels:
+  environment: dev
+
+configMapGenerator:
+  - name: bankcore-env-config
+    literals:
+      - FRAUD_AMOUNT_LIMIT=50000
+      - FRAUD_RATE_LIMIT=20
